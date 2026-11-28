@@ -47,6 +47,7 @@ namespace BooruDatasetTagManager
             InitializeAllTagsSearch();
             InitializeImageTagsSearch();
             InitializeTagCategoryUi();
+            InitializeMissingTagsFilterUi();
             InitializeFilterModeMenu();
             switchLanguage();
         }
@@ -2050,6 +2051,7 @@ namespace BooruDatasetTagManager
                 gridViewTags.Tag = null;
                 gridViewTags.DataSource = null;
                 gridViewTags.AllowDrop = false;
+                RefreshMissingTagsFilter();
                 return;
             }
             gridViewTags.SuspendLayout();
@@ -2141,6 +2143,7 @@ namespace BooruDatasetTagManager
             {
                 gridViewTags.ResumeLayout();
             }
+            RefreshMissingTagsFilter();
             //await FillTranslation(gridViewTags);
         }
 
@@ -2475,6 +2478,10 @@ namespace BooruDatasetTagManager
                 return;
             }
             isAllTags = !isAllTags;
+            // The all/common switch is a different view of the same list; the
+            // "only missing" filter cannot be meaningfully combined with it.
+            if (BtnTagFilterMissing != null)
+                BtnTagFilterMissing.Checked = false;
             if (isAllTags)
             {
                 toolStripLabelAllTags.Text = I18n.GetText("UILabelAllTags");
@@ -4315,7 +4322,104 @@ namespace BooruDatasetTagManager
                 MessageBox.Show(I18n.GetText("TipDatasetNoLoad"));
                 return;
             }
+            BtnTagFilterMissing.Checked = false;
             ((BindingSource)gridViewAllTags.DataSource).RemoveFilter();
+        }
+
+        // ---- "only tags missing in the current image" filter ----
+
+        private ToolStripButton BtnTagFilterMissing;
+
+        /// <summary>
+        /// Right-rail toggle: while checked, the all-tags list hides every tag
+        /// the currently selected image(s) already have, so what is left is
+        /// exactly the set of tags that could still be added.
+        /// </summary>
+        private void InitializeMissingTagsFilterUi()
+        {
+            BtnTagFilterMissing = new ToolStripButton
+            {
+                Name = "BtnTagFilterMissing",
+                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                Image = Properties.Resources.NOTIcon,
+                ImageTransparentColor = System.Drawing.Color.Magenta,
+                // The click handler owns the Checked state (PerformClick from
+                // the hotkey must toggle too, which CheckOnClick would break).
+                CheckOnClick = false,
+                Size = new System.Drawing.Size(35, 36),
+                Text = "Show only tags missing in current image"
+            };
+            BtnTagFilterMissing.Click += BtnTagFilterMissing_Click;
+            int exitIndex = toolStripAllTags.Items.IndexOf(BtnTagExitFilter);
+            toolStripAllTags.Items.Insert(
+                exitIndex >= 0 ? exitIndex + 1 : toolStripAllTags.Items.Count,
+                BtnTagFilterMissing);
+        }
+
+        /// <summary>
+        /// Every tag text of the selected image(s): one list for a single
+        /// selection, the union over all rows for a multi-selection.
+        /// </summary>
+        private IEnumerable<string> GetCurrentSelectionTags()
+        {
+            HashSet<string> result = new HashSet<string>(StringComparer.Ordinal);
+            if (Program.DataManager == null || gridViewDS == null)
+                return result;
+            foreach (DataGridViewRow row in gridViewDS.SelectedRows)
+            {
+                if (row.Cells["ImageFilePath"].Value is not string path || string.IsNullOrEmpty(path))
+                    continue;
+                if (!Program.DataManager.DataSet.TryGetValue(path, out DataItem item) || item?.Tags == null)
+                    continue;
+                foreach (string tag in item.Tags.TextTags)
+                {
+                    if (!string.IsNullOrWhiteSpace(tag))
+                        result.Add(tag.Trim());
+                }
+            }
+            return result;
+        }
+
+        private void BtnTagFilterMissing_Click(object sender, EventArgs e)
+        {
+            if (Program.DataManager == null)
+            {
+                BtnTagFilterMissing.Checked = false;
+                MessageBox.Show(I18n.GetText("TipDatasetNoLoad"));
+                return;
+            }
+            BtnTagFilterMissing.Checked = !BtnTagFilterMissing.Checked;
+            ApplyMissingTagsFilter();
+        }
+
+        private void ApplyMissingTagsFilter()
+        {
+            if (Program.DataManager == null || BtnTagFilterMissing == null)
+                return;
+            if (!BtnTagFilterMissing.Checked)
+            {
+                Program.DataManager.AllTags.SetFilterMissingOnly(false, null);
+                return;
+            }
+            // The missing-only view is a view of the full tag set; the
+            // "common tags" mode would otherwise AND against the counts.
+            if (!isAllTags)
+            {
+                isAllTags = true;
+                toolStripLabelAllTags.Text = I18n.GetText("UILabelAllTags");
+            }
+            Program.DataManager.AllTags.SetFilterMissingOnly(true, GetCurrentSelectionTags);
+        }
+
+        /// <summary>
+        /// Re-evaluates the missing-only view after the selection or the bound
+        /// image's tags changed (no-op while the mode is off).
+        /// </summary>
+        private void RefreshMissingTagsFilter()
+        {
+            if (BtnTagFilterMissing == null || !BtnTagFilterMissing.Checked || Program.DataManager == null)
+                return;
+            Program.DataManager.AllTags.SetFilterMissingOnly(true, GetCurrentSelectionTags);
         }
 
         private void promptSortBtn_Click(object sender, EventArgs e)
@@ -5003,6 +5107,8 @@ namespace BooruDatasetTagManager
             BtnImageExitFilter.Text = I18n.GetText("BtnImageExitFilter");
             BtnTagFilter.Text = I18n.GetText("BtnTagFilter");
             BtnTagExitFilter.Text = I18n.GetText("BtnTagExitFilter");
+            if (BtnTagFilterMissing != null)
+                BtnTagFilterMissing.Text = I18n.GetText("BtnTagFilterMissing");
             MenuShowTagCount.Text = I18n.GetText("MenuShowCount");
             BtnMenuGenTagsWithCurrentSettings.Text = I18n.GetText("BtnMenuGenTagsWithCurrentSettings");
             BtnMenuOpenAiGenTagsWithCurrentSettings.Text = I18n.GetText("BtnMenuOpenAiGenTagsWithCurrentSettings");
@@ -5445,6 +5551,7 @@ namespace BooruDatasetTagManager
             cmds["BtnTagMultiModeSwitch"] = delegate () { BtnTagMultiModeSwitch.ShowDropDown(); };
             cmds["BtnTagFilter"] = delegate () { BtnTagFilter.PerformClick(); };
             cmds["BtnTagExitFilter"] = delegate () { BtnTagExitFilter.PerformClick(); };
+            cmds["BtnTagFilterMissing"] = delegate () { BtnTagFilterMissing.PerformClick(); };
             cmds["BtnMenuGenTagsWithCurrentSettings"] = delegate () { BtnMenuGenTagsWithCurrentSettings.PerformClick(); };
             cmds["BtnMenuGenTagsWithSetWindow"] = delegate () { BtnMenuGenTagsWithSetWindow.PerformClick(); };
             cmds["toolStripPromptSortBtn"] = delegate () { toolStripPromptSortBtn.PerformClick(); };

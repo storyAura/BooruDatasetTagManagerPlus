@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -24,6 +24,12 @@ namespace BooruDatasetTagManager
         private string filterText = string.Empty;
         private bool filterByCount = false;
         private int filterTagsCount = 0;
+
+        // "Only tags the current image does not have" mode: the provider
+        // returns the tag texts of the currently selected image(s), and every
+        // tag present there is hidden from the visible list.
+        private bool filterMissingOnly = false;
+        private Func<IEnumerable<string>> filterMissingProvider;
 
         private bool _isSorted = false;
         private PropertyDescriptor _propertyDescriptor;
@@ -52,6 +58,74 @@ namespace BooruDatasetTagManager
         }
 
         public bool IsFilterByCount() => filterByCount;
+
+        public bool IsFilterMissingOnly() => filterMissingOnly;
+
+        /// <summary>
+        /// Shows only tags the current image(s) do NOT have. The provider is
+        /// called every time the visible list is rebuilt, so switching images
+        /// with the mode on re-evaluates automatically. Passing null (or
+        /// enabled = false) restores the unfiltered view and composes with the
+        /// text and category filters (logical AND).
+        /// </summary>
+        public void SetFilterMissingOnly(bool enabled, Func<IEnumerable<string>> tagsProvider)
+        {
+            bool newState = enabled && tagsProvider != null;
+            bool changed = newState != filterMissingOnly || tagsProvider != filterMissingProvider;
+            filterMissingOnly = newState;
+            filterMissingProvider = newState ? tagsProvider : null;
+            if (!changed && newState)
+            {
+                // Same delegate, but the underlying image may have changed.
+                if (batchUpdateDepth > 0)
+                    batchDirty = true;
+                else
+                {
+                    UpdateFilter();
+                    OnListChanged(resetEvent);
+                }
+                return;
+            }
+            if (batchUpdateDepth > 0)
+            {
+                batchDirty = true;
+                return;
+            }
+            RebuildVisibleList();
+            OnListChanged(resetEvent);
+        }
+
+        /// <summary>
+        /// Snapshot of the tags the current image(s) already have. Deliberately
+        /// uncached: the bound image's tag list can change at any moment, and a
+        /// stale snapshot would leave an added tag visible in "missing only"
+        /// mode. One pass over the selected image's tags per rebuild is cheap.
+        /// </summary>
+        private HashSet<string> GetMissingExcludedTags()
+        {
+            if (!filterMissingOnly || filterMissingProvider == null)
+                return null;
+
+            HashSet<string> result = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                IEnumerable<string> tags = filterMissingProvider();
+                if (tags != null)
+                {
+                    foreach (string tag in tags)
+                    {
+                        if (string.IsNullOrWhiteSpace(tag))
+                            continue;
+                        result.Add(tag.Trim());
+                    }
+                }
+            }
+            catch
+            {
+                // A disposed/rebuilding selection must never break the grid.
+            }
+            return result;
+        }
 
         /// <summary>
         /// Drops every tag so the list can be rebuilt for a new scope (e.g. an
@@ -314,9 +388,19 @@ namespace BooruDatasetTagManager
 
         private bool CheckCurrentFilter(AllTagsItem item)
         {
-            return (!filterByCount || item.Count == filterTagsCount)
-                && (categoryFilter == null || categoryFilter(item.Tag))
-                && CheckFilterOnTag(item, filterText);
+            if (filterByCount && item.Count != filterTagsCount)
+                return false;
+            if (categoryFilter != null && !categoryFilter(item.Tag))
+                return false;
+            if (!CheckFilterOnTag(item, filterText))
+                return false;
+            if (filterMissingOnly)
+            {
+                HashSet<string> excluded = GetMissingExcludedTags();
+                if (excluded != null && excluded.Contains(item.Tag))
+                    return false;
+            }
+            return true;
         }
 
         public void AddTag(string tag)
@@ -545,13 +629,18 @@ namespace BooruDatasetTagManager
         {
             filterTagsCount = tagsCount;
             filterByCount = true;
+            // The two count/missing modes are exclusive: switching to the
+            // "common tags" view must not leave a hidden missing-only filter.
+            filterMissingOnly = false;
+            filterMissingProvider = null;
             UpdateFilter();
         }
 
         public void UpdateFilter()
         {
             // One shared predicate for every filter dimension (count, category,
-            // text) so the visible list always matches what AddTag admits.
+            // text, "missing in current image") so the visible list always
+            // matches what AddTag admits.
             foreach (var item in tagsList)
             {
                 if (CheckCurrentFilter(item))
@@ -675,6 +764,8 @@ namespace BooruDatasetTagManager
         {
             filterText = string.Empty;
             filterByCount = false;
+            filterMissingOnly = false;
+            filterMissingProvider = null;
             UpdateFilter();
         }
 
