@@ -76,6 +76,7 @@ namespace BooruDatasetTagManager
             Items.Add(new HotkeyItem("BtnTagMultiModeSwitch", "Switch filted mode", Keys.Y, true, false, false));
             Items.Add(new HotkeyItem("BtnTagFilter", "Filter in all tags", Keys.F, false, true, false));
             Items.Add(new HotkeyItem("BtnTagExitFilter", "Reset filter in all tags", Keys.G, false, true, false));
+            Items.Add(new HotkeyItem("BtnTagFilterMissing", "Show only tags missing in current image", Keys.N, false, true, false));
             Items.Add(new HotkeyItem("BtnMenuGenTagsWithCurrentSettings", "Local model tagging (current settings)", Keys.G, false, true, false));
             Items.Add(new HotkeyItem("BtnMenuGenTagsWithSetWindow", "Local model tagging (open settings window)", Keys.H, false, true, false));
             Items.Add(new HotkeyItem("toolStripPromptSortBtn", "Sort tags", Keys.Q, true, false, false));
@@ -114,6 +115,7 @@ namespace BooruDatasetTagManager
             this["BtnTagMultiModeSwitch"].Text = I18n.GetText("HKBtnTagMultiModeSwitch");
             this["BtnTagFilter"].Text = I18n.GetText("HKBtnTagFilter");
             this["BtnTagExitFilter"].Text = I18n.GetText("HKBtnTagExitFilter");
+            this["BtnTagFilterMissing"].Text = I18n.GetText("HKBtnTagFilterMissing");
             this["BtnMenuGenTagsWithCurrentSettings"].Text = I18n.GetText("HKBtnMenuGenTagsWithCurrentSettings");
             this["BtnMenuGenTagsWithSetWindow"].Text = I18n.GetText("HKBtnMenuGenTagsWithSetWindow");
             this["toolStripPromptSortBtn"].Text = I18n.GetText("HKtoolStripPromptSortBtn");

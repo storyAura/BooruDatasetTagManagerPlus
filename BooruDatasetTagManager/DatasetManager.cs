@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -1225,7 +1225,7 @@ namespace BooruDatasetTagManager
                 }
                 else
                     throw new Exception("Unknown list changing operation");
-                if (AllTags.IsFilterByCount() && bulkMutationDepth == 0)
+                if ((AllTags.IsFilterByCount() || AllTags.IsFilterMissingOnly()) && bulkMutationDepth == 0)
                     AllTags.UpdateFilter();
             }
         }
